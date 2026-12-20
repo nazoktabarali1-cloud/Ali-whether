@@ -1,0 +1,3 @@
+<resources>
+    <style name="Theme.AbOHava" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>
