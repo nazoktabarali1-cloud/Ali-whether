@@ -38,9 +38,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Checkroom
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DirectionsCar
@@ -120,12 +122,19 @@ import com.abohava.weather.data.HistoricalDayItem
 import com.abohava.weather.data.HourlyForecastItem
 import com.abohava.weather.data.WeatherForecast
 import com.abohava.weather.data.WeatherRepository
+import com.abohava.weather.ui.components.CloudSyncDialog
 import com.abohava.weather.ui.components.GlassButton
 import com.abohava.weather.ui.components.GlassIconButton
 import com.abohava.weather.ui.components.GlassSurface
+import com.abohava.weather.ui.components.InsightsDashboardSection
+import com.abohava.weather.ui.components.MultiCityComparisonChartCard
 import com.abohava.weather.ui.components.RadarMapSection
+import com.abohava.weather.ui.components.SmartWeatherChecklistCard
+import com.abohava.weather.ui.components.SunPathArcCard
+import com.abohava.weather.ui.components.ThermalComfortCard
 import com.abohava.weather.ui.components.WeatherChartsSection
 import com.abohava.weather.ui.components.WeatherEffectOverlay
+import com.abohava.weather.ui.components.WindCompassCard
 import com.abohava.weather.ui.theme.AbOHavaTheme
 import com.abohava.weather.widget.WidgetUpdater
 import com.abohava.weather.worker.MorningSummaryWorker
@@ -173,6 +182,12 @@ class MainActivity : ComponentActivity() {
                             themeMode = themeMode,
                             seasonTheme = seasonTheme,
                             useFahrenheit = useFahrenheit,
+                            onApplySyncedPreferences = { synced ->
+                                themeMode = synced.themeMode
+                                seasonTheme = synced.seasonTheme
+                                isPersian = synced.isPersian
+                                useFahrenheit = synced.useFahrenheit
+                            },
                             onToggleLanguage = {
                                 val next = !isPersian
                                 isPersian = next
@@ -221,6 +236,7 @@ private fun WeatherScreen(
     themeMode: String,
     seasonTheme: String,
     useFahrenheit: Boolean,
+    onApplySyncedPreferences: (AppPreferences) -> Unit,
     onToggleLanguage: () -> Unit,
     onCycleTheme: () -> Unit,
     onCycleSeason: () -> Unit,
@@ -233,7 +249,7 @@ private fun WeatherScreen(
 
     var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
     var query by rememberSaveable { mutableStateOf("") }
-    var favorites by remember { mutableStateOf(favoritesStore.loadFavorites()) }
+    var favorites: List<CityLocation> by remember { mutableStateOf(favoritesStore.loadFavorites()) }
     var currentCity by remember {
         mutableStateOf(
             favorites.firstOrNull()
@@ -249,6 +265,7 @@ private fun WeatherScreen(
     var alertsEnabled by rememberSaveable { mutableStateOf(savedPrefs.alertsEnabled) }
     var morningEnabled by rememberSaveable { mutableStateOf(savedPrefs.morningAlertEnabled) }
     var statusBarEnabled by rememberSaveable { mutableStateOf(savedPrefs.statusBarEnabled) }
+    var showSyncDialog by rememberSaveable { mutableStateOf(false) }
     var errorMessage: String? by remember { mutableStateOf(null) }
 
     val isCurrentFavorite = favorites.any { it.key == currentCity.key }
@@ -607,6 +624,31 @@ private fun WeatherScreen(
         }
     }
 
+    if (showSyncDialog) {
+        CloudSyncDialog(
+            store = favoritesStore,
+            isPersian = isPersian,
+            onDismiss = { showSyncDialog = false },
+            onPulledData = { result ->
+                if (result.appliedRemoteData) {
+                    favorites = result.favorites
+                    alertsEnabled = result.preferences.alertsEnabled
+                    morningEnabled = result.preferences.morningAlertEnabled
+                    statusBarEnabled = result.preferences.statusBarEnabled
+                    onApplySyncedPreferences(result.preferences)
+                    val firstCity = result.favorites.firstOrNull()
+                    if (firstCity != null && result.favorites.none { it.key == currentCity.key }) {
+                        currentCity = firstCity
+                        loadWeather(firstCity)
+                    }
+                    if (selectedTab == "cities") {
+                        loadMultiCityWeather()
+                    }
+                }
+            }
+        )
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -620,36 +662,47 @@ private fun WeatherScreen(
                         Text(
                             text = "ali whether",
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 20.sp
+                            fontSize = 19.sp
                         )
                     }
                 },
                 actions = {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(end = 8.dp)
+                        modifier = Modifier.padding(end = 6.dp)
                     ) {
                         GlassButton(
                             onClick = onToggleUnit,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                 Text(
                                     text = if (useFahrenheit) "°F" else "°C",
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp
+                                    fontSize = 12.sp
                                 )
                             }
                         }
-                        GlassIconButton(onClick = { requestGpsLocation() }, size = 36.dp) {
-                            Icon(Icons.Rounded.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
+                        GlassIconButton(
+                            onClick = { showSyncDialog = true },
+                            size = 34.dp,
+                            accentColor = MaterialTheme.colorScheme.primary
+                        ) {
+                            Icon(
+                                Icons.Rounded.CloudSync,
+                                contentDescription = if (isPersian) "همگام‌سازی ابری" else "Cloud Sync",
+                                modifier = Modifier.size(17.dp)
+                            )
                         }
-                        GlassIconButton(onClick = onToggleLanguage, size = 36.dp) {
-                            Icon(Icons.Rounded.Language, contentDescription = null, modifier = Modifier.size(18.dp))
+                        GlassIconButton(onClick = { requestGpsLocation() }, size = 34.dp) {
+                            Icon(Icons.Rounded.MyLocation, contentDescription = null, modifier = Modifier.size(17.dp))
                         }
-                        GlassIconButton(onClick = onCycleTheme, size = 36.dp) {
+                        GlassIconButton(onClick = onToggleLanguage, size = 34.dp) {
+                            Icon(Icons.Rounded.Language, contentDescription = null, modifier = Modifier.size(17.dp))
+                        }
+                        GlassIconButton(onClick = onCycleTheme, size = 34.dp) {
                             Icon(
                                 imageVector = when (themeMode) {
                                     AppPreferences.THEME_DARK -> Icons.Rounded.DarkMode
@@ -657,15 +710,15 @@ private fun WeatherScreen(
                                     else -> Icons.Rounded.BrightnessAuto
                                 },
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(17.dp)
                             )
                         }
                         GlassIconButton(
                             onClick = { loadWeather(currentCity) },
                             enabled = !isLoading,
-                            size = 36.dp
+                            size = 34.dp
                         ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
                         }
                     }
                 }
@@ -681,6 +734,12 @@ private fun WeatherScreen(
                     onClick = { selectedTab = "home" },
                     icon = { Icon(Icons.Rounded.WbSunny, contentDescription = null) },
                     label = { Text(if (isPersian) "آب و هوا" else "Weather") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == "insights",
+                    onClick = { selectedTab = "insights" },
+                    icon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null) },
+                    label = { Text(if (isPersian) "تحلیل" else "Insights") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == "radar",
@@ -712,6 +771,15 @@ private fun WeatherScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 when (selectedTab) {
+                    "insights" -> {
+                        InsightsDashboardSection(
+                            forecast = forecast,
+                            historyItems = historyItems,
+                            useFahrenheit = useFahrenheit,
+                            isPersian = isPersian
+                        )
+                    }
+
                     "radar" -> {
                         RadarMapSection(
                             latitude = currentCity.latitude,
@@ -925,9 +993,29 @@ private fun WeatherScreen(
                                                 isPersian = isPersian,
                                                 useFahrenheit = useFahrenheit
                                             )
+                                            ThermalComfortCard(
+                                                data = data.current,
+                                                useFahrenheit = useFahrenheit,
+                                                isPersian = isPersian
+                                            )
+                                            WindCompassCard(
+                                                windSpeedKmh = data.current.windSpeedKmh,
+                                                windDirectionDeg = data.current.windDirectionDeg,
+                                                isPersian = isPersian
+                                            )
+                                            SunPathArcCard(
+                                                today = data.daily.firstOrNull(),
+                                                isPersian = isPersian
+                                            )
                                             AstronomyCard(today = data.daily.firstOrNull(), isPersian = isPersian)
                                             AirQualityAndUvCard(
                                                 uvIndex = data.current.uvIndex,
+                                                airQuality = data.airQuality,
+                                                isPersian = isPersian
+                                            )
+                                            SmartWeatherChecklistCard(
+                                                data = data.current,
+                                                today = data.daily.firstOrNull(),
                                                 airQuality = data.airQuality,
                                                 isPersian = isPersian
                                             )
@@ -995,9 +1083,29 @@ private fun WeatherScreen(
                                         isPersian = isPersian,
                                         useFahrenheit = useFahrenheit
                                     )
+                                    ThermalComfortCard(
+                                        data = data.current,
+                                        useFahrenheit = useFahrenheit,
+                                        isPersian = isPersian
+                                    )
+                                    WindCompassCard(
+                                        windSpeedKmh = data.current.windSpeedKmh,
+                                        windDirectionDeg = data.current.windDirectionDeg,
+                                        isPersian = isPersian
+                                    )
+                                    SunPathArcCard(
+                                        today = data.daily.firstOrNull(),
+                                        isPersian = isPersian
+                                    )
                                     AstronomyCard(today = data.daily.firstOrNull(), isPersian = isPersian)
                                     AirQualityAndUvCard(
                                         uvIndex = data.current.uvIndex,
+                                        airQuality = data.airQuality,
+                                        isPersian = isPersian
+                                    )
+                                    SmartWeatherChecklistCard(
+                                        data = data.current,
+                                        today = data.daily.firstOrNull(),
                                         airQuality = data.airQuality,
                                         isPersian = isPersian
                                     )
@@ -1273,6 +1381,12 @@ private fun MultiCitySection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else {
+            MultiCityComparisonChartCard(
+                favorites = favorites,
+                dataMap = dataMap,
+                useFahrenheit = useFahrenheit,
+                isPersian = isPersian
+            )
             favorites.forEach { city ->
                 val item = dataMap[city.key]
                 GlassSurface(
