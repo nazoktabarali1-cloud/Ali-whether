@@ -42,7 +42,6 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Checkroom
 import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DirectionsCar
@@ -122,7 +121,6 @@ import com.abohava.weather.data.HistoricalDayItem
 import com.abohava.weather.data.HourlyForecastItem
 import com.abohava.weather.data.WeatherForecast
 import com.abohava.weather.data.WeatherRepository
-import com.abohava.weather.ui.components.CloudSyncDialog
 import com.abohava.weather.ui.components.GlassButton
 import com.abohava.weather.ui.components.GlassIconButton
 import com.abohava.weather.ui.components.GlassSurface
@@ -182,12 +180,6 @@ class MainActivity : ComponentActivity() {
                             themeMode = themeMode,
                             seasonTheme = seasonTheme,
                             useFahrenheit = useFahrenheit,
-                            onApplySyncedPreferences = { synced ->
-                                themeMode = synced.themeMode
-                                seasonTheme = synced.seasonTheme
-                                isPersian = synced.isPersian
-                                useFahrenheit = synced.useFahrenheit
-                            },
                             onToggleLanguage = {
                                 val next = !isPersian
                                 isPersian = next
@@ -236,7 +228,6 @@ private fun WeatherScreen(
     themeMode: String,
     seasonTheme: String,
     useFahrenheit: Boolean,
-    onApplySyncedPreferences: (AppPreferences) -> Unit,
     onToggleLanguage: () -> Unit,
     onCycleTheme: () -> Unit,
     onCycleSeason: () -> Unit,
@@ -265,7 +256,6 @@ private fun WeatherScreen(
     var alertsEnabled by rememberSaveable { mutableStateOf(savedPrefs.alertsEnabled) }
     var morningEnabled by rememberSaveable { mutableStateOf(savedPrefs.morningAlertEnabled) }
     var statusBarEnabled by rememberSaveable { mutableStateOf(savedPrefs.statusBarEnabled) }
-    var showSyncDialog by rememberSaveable { mutableStateOf(false) }
     var errorMessage: String? by remember { mutableStateOf(null) }
 
     val isCurrentFavorite = favorites.any { it.key == currentCity.key }
@@ -624,31 +614,6 @@ private fun WeatherScreen(
         }
     }
 
-    if (showSyncDialog) {
-        CloudSyncDialog(
-            store = favoritesStore,
-            isPersian = isPersian,
-            onDismiss = { showSyncDialog = false },
-            onPulledData = { result ->
-                if (result.appliedRemoteData) {
-                    favorites = result.favorites
-                    alertsEnabled = result.preferences.alertsEnabled
-                    morningEnabled = result.preferences.morningAlertEnabled
-                    statusBarEnabled = result.preferences.statusBarEnabled
-                    onApplySyncedPreferences(result.preferences)
-                    val firstCity = result.favorites.firstOrNull()
-                    if (firstCity != null && result.favorites.none { it.key == currentCity.key }) {
-                        currentCity = firstCity
-                        loadWeather(firstCity)
-                    }
-                    if (selectedTab == "cities") {
-                        loadMultiCityWeather()
-                    }
-                }
-            }
-        )
-    }
-
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -684,17 +649,6 @@ private fun WeatherScreen(
                                     fontSize = 12.sp
                                 )
                             }
-                        }
-                        GlassIconButton(
-                            onClick = { showSyncDialog = true },
-                            size = 34.dp,
-                            accentColor = MaterialTheme.colorScheme.primary
-                        ) {
-                            Icon(
-                                Icons.Rounded.CloudSync,
-                                contentDescription = if (isPersian) "همگام‌سازی ابری" else "Cloud Sync",
-                                modifier = Modifier.size(17.dp)
-                            )
                         }
                         GlassIconButton(onClick = { requestGpsLocation() }, size = 34.dp) {
                             Icon(Icons.Rounded.MyLocation, contentDescription = null, modifier = Modifier.size(17.dp))
