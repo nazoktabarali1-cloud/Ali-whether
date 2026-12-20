@@ -43,7 +43,7 @@ jobs:
         run: |
           KS_PATH="${{ github.workspace }}/release.keystore"
           if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > "$KS_PATH"
+            echo "$KEYSTORE_BASE64" \vert{} base64 --decode > "$KS_PATH"
             echo "ks_pass=$KEYSTORE_PASSWORD" >> "$GITHUB_OUTPUT"
             echo "alias=$KEY_ALIAS" >> "$GITHUB_OUTPUT"
             echo "key_pass=$KEY_PASSWORD" >> "$GITHUB_OUTPUT"
@@ -62,15 +62,46 @@ jobs:
           echo "ks_path=$KS_PATH" >> "$GITHUB_OUTPUT"
 
       - name: Build signed Release APK (v1 & v2)
+        id: build_apk
         env:
           KEYSTORE_FILE: ${{ steps.keystore.outputs.ks_path }}
           KEYSTORE_PASSWORD: ${{ steps.keystore.outputs.ks_pass }}
           KEY_ALIAS: ${{ steps.keystore.outputs.alias }}
           KEY_PASSWORD: ${{ steps.keystore.outputs.key_pass }}
         run: |
+          set -o pipefail
           VERSION="${{ steps.version.outputs.name }}"
-          gradle assembleRelease --no-daemon
+          gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build_output.log
           cp app/build/outputs/apk/release/app-release.apk "app/build/outputs/apk/ali-whether-v${VERSION}.apk"
+
+      - name: Show exact error in Summary if build fails
+        if: failure()
+        run: |
+          {
+            echo "## Build Error Details"
+            echo ""
+            if [ -f build_output.log ]; then
+              echo "### Key error lines"
+              echo '```text'
+              grep -E "^(e: |FAILURE:|ERROR:|Execution failed|Caused by:|> Task .* FAILED)" build_output.log | head -n 60 || true
+              echo '```'
+              echo ""
+              echo "### Last 100 lines of build log"
+              echo '```text'
+              tail -n 100 build_output.log
+              echo '```'
+            else
+              echo "No build_output.log found. The failure happened before Gradle started."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-error-log
+          path: build_output.log
+          if-no-files-found: ignore
 
       - name: Verify v1 & v2 signature
         run: |
