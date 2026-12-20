@@ -240,16 +240,16 @@ private fun WeatherScreen(
                 ?: CityLocation(name = "Tehran", country = "Iran", latitude = 35.6892, longitude = 51.3890)
         )
     }
-    var forecast by remember { mutableStateOf<WeatherForecast?>(null) }
-    var historyItems by remember { mutableStateOf<List<HistoricalDayItem>>(emptyList()) }
+    var forecast: WeatherForecast? by remember { mutableStateOf(null) }
+    var historyItems: List<HistoricalDayItem> by remember { mutableStateOf(emptyList()) }
     var isLoadingHistory by remember { mutableStateOf(false) }
-    var multiCityMap by remember { mutableStateOf>(emptyMap()) }
+    var multiCityMap: Map<String, WeatherForecast> by remember { mutableStateOf(emptyMap()) }
     var isLoading by remember { mutableStateOf(false) }
     var isLoadingMulti by remember { mutableStateOf(false) }
     var alertsEnabled by rememberSaveable { mutableStateOf(savedPrefs.alertsEnabled) }
     var morningEnabled by rememberSaveable { mutableStateOf(savedPrefs.morningAlertEnabled) }
     var statusBarEnabled by rememberSaveable { mutableStateOf(savedPrefs.statusBarEnabled) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var errorMessage: String? by remember { mutableStateOf(null) }
 
     val isCurrentFavorite = favorites.any { it.key == currentCity.key }
 
@@ -359,7 +359,7 @@ private fun WeatherScreen(
         }
     }
 
-    var pendingNotificationAction by remember { mutableStateOf<String?>(null) }
+    var pendingNotificationAction: String? by remember { mutableStateOf(null) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
