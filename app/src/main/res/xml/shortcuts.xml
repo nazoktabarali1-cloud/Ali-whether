@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="open_radar"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_mapmode"
+        android:shortcutShortLabel="@string/app_name">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.abohava.weather"
+            android:targetClass="com.abohava.weather.MainActivity">
+            <extra android:name="open_tab" android:value="radar" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="open_cities"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_compass"
+        android:shortcutShortLabel="@string/app_name">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.abohava.weather"
+            android:targetClass="com.abohava.weather.MainActivity">
+            <extra android:name="open_tab" android:value="cities" />
+        </intent>
+    </shortcut>
+</shortcuts>
