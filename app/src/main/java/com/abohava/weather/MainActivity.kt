@@ -6,9 +6,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -44,6 +46,7 @@ import androidx.compose.material.icons.rounded.Checkroom
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.Download
@@ -270,6 +273,13 @@ private fun WeatherScreen(
         favoritesStore.saveFavorites(updated)
     }
 
+    fun removeFavorite(city: CityLocation) {
+        val updated = favorites.filterNot { it.key == city.key }
+        favorites = updated
+        favoritesStore.saveFavorites(updated)
+        multiCityMap = multiCityMap - city.key
+    }
+
     fun updateStatusBarIfEnabled(data: WeatherForecast) {
         if (!statusBarEnabled) return
         val desc = weatherCodeLabel(data.current.weatherCode, isPersian)
@@ -286,11 +296,19 @@ private fun WeatherScreen(
         )
     }
 
+    fun loadHistoryFor(city: CityLocation) {
+        scope.launch {
+            isLoadingHistory = true
+            repository.fetchHistoricalLast7Days(city)
+                .onSuccess { historyItems = it }
+            isLoadingHistory = false
+        }
+    }
+
     fun loadWeather(city: CityLocation) {
         scope.launch {
             isLoading = true
             errorMessage = null
-            historyItems = emptyList()
             repository.fetchWeatherForecast(city, favoritesStore)
                 .onSuccess { data ->
                     forecast = data
@@ -310,6 +328,7 @@ private fun WeatherScreen(
                         updated = data.current.lastUpdated
                     )
                     updateStatusBarIfEnabled(data)
+                    loadHistoryFor(city)
                 }
                 .onFailure {
                     errorMessage = if (isPersian) {
@@ -319,15 +338,6 @@ private fun WeatherScreen(
                     }
                 }
             isLoading = false
-        }
-    }
-
-    fun loadHistory() {
-        scope.launch {
-            isLoadingHistory = true
-            repository.fetchHistoricalLast7Days(currentCity)
-                .onSuccess { historyItems = it }
-            isLoadingHistory = false
         }
     }
 
@@ -345,25 +355,41 @@ private fun WeatherScreen(
         }
     }
 
-    fun useDeviceLocation() {
-        val location = getLastKnownLocation(context)
-        if (location != null) {
-            val city = CityLocation(
-                name = if (isPersian) "موقعیت من" else "My Location",
-                country = "",
+    fun applyGpsLocation(location: Location) {
+        scope.launch {
+            isLoading = true
+            errorMessage = null
+            val lang = if (isPersian) "fa" else "en"
+            val resolvedCity = repository.reverseGeocode(
+                context = context,
                 latitude = location.latitude,
-                longitude = location.longitude
+                longitude = location.longitude,
+                language = lang
             )
-            currentCity = city
+            currentCity = resolvedCity
             selectedTab = "home"
-            loadWeather(city)
-        } else {
-            errorMessage = if (isPersian) {
-                "موقعیت مکانی دریافت نشد. مطمئن شوید GPS روشن است."
-            } else {
-                "Could not get device location. Please ensure GPS is enabled."
-            }
+            loadWeather(resolvedCity)
         }
+    }
+
+    fun useDeviceLocation() {
+        isLoading = true
+        errorMessage = null
+        requestFreshOrLastLocation(
+            context = context,
+            onResult = { location ->
+                if (location != null) {
+                    applyGpsLocation(location)
+                } else {
+                    isLoading = false
+                    errorMessage = if (isPersian) {
+                        "موقعیت مکانی دریافت نشد. مطمئن شوید GPS گوشی روشن است."
+                    } else {
+                        "Could not get device location. Please ensure GPS is turned on."
+                    }
+                }
+            }
+        )
     }
 
     var pendingNotificationAction: String? by remember { mutableStateOf(null) }
@@ -754,6 +780,7 @@ private fun WeatherScreen(
                                 selectedTab = "home"
                                 loadWeather(city)
                             },
+                            onRemoveCity = { city -> removeFavorite(city) },
                             onRefreshAll = { loadMultiCityWeather() }
                         )
                     }
@@ -1009,7 +1036,7 @@ private fun WeatherScreen(
                                                 isLoading = isLoadingHistory,
                                                 isPersian = isPersian,
                                                 useFahrenheit = useFahrenheit,
-                                                onLoad = { loadHistory() }
+                                                onLoad = { loadHistoryFor(currentCity) }
                                             )
                                         }
                                     }
@@ -1094,7 +1121,7 @@ private fun WeatherScreen(
                                         isLoading = isLoadingHistory,
                                         isPersian = isPersian,
                                         useFahrenheit = useFahrenheit,
-                                        onLoad = { loadHistory() }
+                                        onLoad = { loadHistoryFor(currentCity) }
                                     )
                                 }
 
@@ -1297,6 +1324,7 @@ private fun MultiCitySection(
     isPersian: Boolean,
     useFahrenheit: Boolean,
     onSelectCity: (CityLocation) -> Unit,
+    onRemoveCity: (CityLocation) -> Unit,
     onRefreshAll: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1354,7 +1382,10 @@ private fun MultiCitySection(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             Text(
                                 text = city.name,
                                 style = MaterialTheme.typography.titleMedium,
@@ -1367,13 +1398,30 @@ private fun MultiCitySection(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        if (item != null) {
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                Text(
-                                    text = formatTemperature(item.current.temperatureC, useFahrenheit),
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (item != null) {
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    Text(
+                                        text = formatTemperature(item.current.temperatureC, useFahrenheit),
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                            GlassIconButton(
+                                onClick = { onRemoveCity(city) },
+                                size = 34.dp,
+                                accentColor = MaterialTheme.colorScheme.error
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Delete,
+                                    contentDescription = if (isPersian) "حذف شهر" else "Remove city",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
                         }
@@ -2108,21 +2156,66 @@ private fun formatTemperatureShort(tempC: Double, useFahrenheit: Boolean): Strin
 }
 
 @SuppressLint("MissingPermission")
-private fun getLastKnownLocation(context: Context): Location? {
-    val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+private fun requestFreshOrLastLocation(
+    context: Context,
+    onResult: (Location?) -> Unit
+) {
+    val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+    if (manager == null) {
+        onResult(null)
+        return
+    }
+
     val providers = listOf(
         LocationManager.GPS_PROVIDER,
         LocationManager.NETWORK_PROVIDER,
         LocationManager.PASSIVE_PROVIDER
     )
+
     var bestLocation: Location? = null
     for (provider in providers) {
         val loc = runCatching { manager.getLastKnownLocation(provider) }.getOrNull() ?: continue
-        if (bestLocation == null || loc.accuracy < bestLocation.accuracy) {
+        if (bestLocation == null || loc.time > bestLocation.time) {
             bestLocation = loc
         }
     }
-    return bestLocation
+
+    if (bestLocation != null) {
+        onResult(bestLocation)
+        return
+    }
+
+    val activeProvider = when {
+        runCatching { manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false) ->
+            LocationManager.NETWORK_PROVIDER
+        runCatching { manager.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false) ->
+            LocationManager.GPS_PROVIDER
+        else -> null
+    }
+
+    if (activeProvider == null) {
+        onResult(null)
+        return
+    }
+
+    runCatching {
+        @Suppress("DEPRECATION")
+        manager.requestSingleUpdate(
+            activeProvider,
+            object : LocationListener {
+                override fun onLocationChanged(location: Location) {
+                    onResult(location)
+                }
+
+                override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+                override fun onProviderEnabled(provider: String) {}
+                override fun onProviderDisabled(provider: String) {}
+            },
+            Looper.getMainLooper()
+        )
+    }.onFailure {
+        onResult(null)
+    }
 }
 
 private fun uvLevelLabel(uv: Double, isPersian: Boolean): String {
