@@ -1,5 +1,7 @@
 package com.abohava.weather.data
 
+import android.content.Context
+import android.location.Geocoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -82,6 +84,73 @@ data class WeatherForecast(
 
 class WeatherRepository {
 
+    suspend fun reverseGeocode(
+        context: Context,
+        latitude: Double,
+        longitude: Double,
+        language: String
+    ): CityLocation = withContext(Dispatchers.IO) {
+        val fallbackName = if (language == "fa") "موقعیت من" else "My Location"
+
+        // 1. Try OpenStreetMap Nominatim for accurate Persian/English city names
+        val nominatim = runCatching {
+            val url =
+                "https://nominatim.openstreetmap.org/reverse?format=json&lat=$latitude&lon=$longitude" +
+                    "&zoom=10&addressdetails=1&accept-language=$language"
+            val body = httpGet(url, userAgent = "AliWhetherApp/2.1")
+            val json = JSONObject(body)
+            val addr = json.optJSONObject("address")
+            val cityName = addr?.optString("city")
+                ?.takeIf { it.isNotBlank() }
+                ?: addr?.optString("town")?.takeIf { it.isNotBlank() }
+                ?: addr?.optString("village")?.takeIf { it.isNotBlank() }
+                ?: addr?.optString("county")?.takeIf { it.isNotBlank() }
+                ?: addr?.optString("state")?.takeIf { it.isNotBlank() }
+            val countryName = addr?.optString("country").orEmpty()
+            if (!cityName.isNullOrBlank()) {
+                CityLocation(
+                    name = cityName,
+                    country = countryName,
+                    latitude = latitude,
+                    longitude = longitude
+                )
+            } else {
+                null
+            }
+        }.getOrNull()
+
+        if (nominatim != null) return@withContext nominatim
+
+        // 2. Fallback to Android Geocoder
+        val androidCity = runCatching {
+            val locale = if (language == "fa") Locale("fa", "IR") else Locale.ENGLISH
+            @Suppress("DEPRECATION")
+            val results = Geocoder(context, locale).getFromLocation(latitude, longitude, 1)
+            val first = results?.firstOrNull()
+            val name = first?.locality
+                ?: first?.subAdminArea
+                ?: first?.adminArea
+            val country = first?.countryName.orEmpty()
+            if (!name.isNullOrBlank()) {
+                CityLocation(
+                    name = name,
+                    country = country,
+                    latitude = latitude,
+                    longitude = longitude
+                )
+            } else {
+                null
+            }
+        }.getOrNull()
+
+        androidCity ?: CityLocation(
+            name = fallbackName,
+            country = "",
+            latitude = latitude,
+            longitude = longitude
+        )
+    }
+
     suspend fun searchCity(query: String, language: String): Result<CityLocation> =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -112,7 +181,7 @@ class WeatherRepository {
 
                 val nominatimUrl =
                     "https://nominatim.openstreetmap.org/search?q=$encoded&format=json&limit=1&accept-language=$language"
-                val nominatimResp = httpGet(nominatimUrl, userAgent = "AbOHavaWeatherApp/1.6")
+                val nominatimResp = httpGet(nominatimUrl, userAgent = "AliWhetherApp/2.1")
                 val arr = JSONArray(nominatimResp)
                 if (arr.length() == 0) {
                     throw IllegalStateException("Location not found")
