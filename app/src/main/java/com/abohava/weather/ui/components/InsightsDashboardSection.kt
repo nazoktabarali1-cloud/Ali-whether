@@ -2,16 +2,42 @@ package com.abohava.weather.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.abohava.weather.data.HistoricalDayItem
 import com.abohava.weather.data.WeatherForecast
+
+private data class InsightCategory(
+    val key: String,
+    val labelFa: String,
+    val labelEn: String
+)
+
+private val insightCategories = listOf(
+    InsightCategory("all", "همه", "All"),
+    InsightCategory("atmos", "جوی", "Weather"),
+    InsightCategory("daily", "ورزش و روزمره", "Daily"),
+    InsightCategory("outdoor", "طبیعت", "Outdoors"),
+    InsightCategory("photo", "عکاسی", "Sky"),
+    InsightCategory("energy", "انرژی", "Energy"),
+    InsightCategory("health", "سلامتی", "Health")
+)
 
 @Composable
 fun InsightsDashboardSection(
@@ -36,6 +62,8 @@ fun InsightsDashboardSection(
         return
     }
 
+    var selectedCategory: String by rememberSaveable { mutableStateOf("all") }
+
     val current = forecast.current
     val today = forecast.daily.firstOrNull()
     val airQuality = forecast.airQuality
@@ -44,52 +72,85 @@ fun InsightsDashboardSection(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        SectionHeader(if (isPersian) "تحلیل جوی و پیش‌بینی" else "Atmospheric & Forecast")
-        BarometricTrendCard(pressureHpa = current.pressureHpa, isPersian = isPersian)
-        TempDeltaBadgeCard(
-            today = today,
-            historyItems = historyItems,
-            useFahrenheit = useFahrenheit,
-            isPersian = isPersian
-        )
-        FrostFogRiskCard(data = current, isPersian = isPersian)
-        PollutantBreakdownCard(airQuality = airQuality, isPersian = isPersian)
-        BestDaysSummaryCard(daily = forecast.daily, useFahrenheit = useFahrenheit, isPersian = isPersian)
-        WeekendPreviewCard(daily = forecast.daily, useFahrenheit = useFahrenheit, isPersian = isPersian)
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(horizontal = 2.dp)
+        ) {
+            items(insightCategories) { category ->
+                val isSelected = selectedCategory == category.key
+                GlassButton(
+                    onClick = { selectedCategory = category.key },
+                    shape = RoundedCornerShape(50),
+                    accentColor = if (isSelected) MaterialTheme.colorScheme.primary else Color.White,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = if (isPersian) category.labelFa else category.labelEn,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
 
-        SectionHeader(if (isPersian) "فعالیت‌های روزانه و ورزش" else "Daily & Sports")
-        RunningScoreCard(data = current, airQuality = airQuality, isPersian = isPersian)
-        CyclingSuitabilityCard(data = current, airQuality = airQuality, isPersian = isPersian)
-        CarWashIndexCard(daily = forecast.daily, airQuality = airQuality, isPersian = isPersian)
-        LaundryDryingCard(data = current, today = today, isPersian = isPersian)
-        PetWalkIndexCard(data = current, airQuality = airQuality, isPersian = isPersian)
-        RoadTripIndexCard(data = current, today = today, isPersian = isPersian)
+        if (selectedCategory == "all" || selectedCategory == "atmos") {
+            SectionHeader(if (isPersian) "تحلیل جوی و پیش‌بینی" else "Atmospheric & Forecast")
+            BarometricTrendCard(pressureHpa = current.pressureHpa, isPersian = isPersian)
+            TempDeltaBadgeCard(
+                today = today,
+                historyItems = historyItems,
+                useFahrenheit = useFahrenheit,
+                isPersian = isPersian
+            )
+            FrostFogRiskCard(data = current, isPersian = isPersian)
+            PollutantBreakdownCard(airQuality = airQuality, isPersian = isPersian)
+            BestDaysSummaryCard(daily = forecast.daily, useFahrenheit = useFahrenheit, isPersian = isPersian)
+            WeekendPreviewCard(daily = forecast.daily, useFahrenheit = useFahrenheit, isPersian = isPersian)
+        }
 
-        SectionHeader(if (isPersian) "طبیعت و فضای باز" else "Outdoors & Nature")
-        PicnicBbqIndexCard(data = current, today = today, airQuality = airQuality, isPersian = isPersian)
-        CampingIndexCard(data = current, today = today, isPersian = isPersian)
-        HikingIndexCard(data = current, isPersian = isPersian)
-        FishingActivityCard(data = current, isPersian = isPersian)
-        DroneFlightIndexCard(data = current, isPersian = isPersian)
+        if (selectedCategory == "all" || selectedCategory == "daily") {
+            SectionHeader(if (isPersian) "فعالیت‌های روزانه و ورزش" else "Daily & Sports")
+            RunningScoreCard(data = current, airQuality = airQuality, isPersian = isPersian)
+            CyclingSuitabilityCard(data = current, airQuality = airQuality, isPersian = isPersian)
+            CarWashIndexCard(daily = forecast.daily, airQuality = airQuality, isPersian = isPersian)
+            LaundryDryingCard(data = current, today = today, isPersian = isPersian)
+            PetWalkIndexCard(data = current, airQuality = airQuality, isPersian = isPersian)
+            RoadTripIndexCard(data = current, today = today, isPersian = isPersian)
+        }
 
-        SectionHeader(if (isPersian) "عکاسی و آسمان" else "Photography & Sky")
-        GoldenHourPhotoCard(today = today, isPersian = isPersian)
-        SunsetQualityCard(data = current, isPersian = isPersian)
-        StargazingIndexCard(data = current, isPersian = isPersian)
-        MoonPhotographyCard(data = current, isPersian = isPersian)
+        if (selectedCategory == "all" || selectedCategory == "outdoor") {
+            SectionHeader(if (isPersian) "طبیعت و فضای باز" else "Outdoors & Nature")
+            PicnicBbqIndexCard(data = current, today = today, airQuality = airQuality, isPersian = isPersian)
+            CampingIndexCard(data = current, today = today, isPersian = isPersian)
+            HikingIndexCard(data = current, isPersian = isPersian)
+            FishingActivityCard(data = current, isPersian = isPersian)
+            DroneFlightIndexCard(data = current, isPersian = isPersian)
+        }
 
-        SectionHeader(if (isPersian) "انرژی و خانه" else "Energy & Home")
-        SolarEnergyCard(data = current, today = today, isPersian = isPersian)
-        WindPowerEstimateCard(windSpeedKmh = current.windSpeedKmh, isPersian = isPersian)
-        HvacEfficiencyCard(data = current, isPersian = isPersian)
-        SleepVentilationCard(data = current, airQuality = airQuality, isPersian = isPersian)
-        IndoorHumidityComfortCard(humidityPercent = current.humidityPercent, isPersian = isPersian)
+        if (selectedCategory == "all" || selectedCategory == "photo") {
+            SectionHeader(if (isPersian) "عکاسی و آسمان" else "Photography & Sky")
+            GoldenHourPhotoCard(today = today, isPersian = isPersian)
+            SunsetQualityCard(data = current, isPersian = isPersian)
+            StargazingIndexCard(data = current, isPersian = isPersian)
+            MoonPhotographyCard(data = current, isPersian = isPersian)
+        }
 
-        SectionHeader(if (isPersian) "سلامتی و آسایش" else "Health & Comfort")
-        DehydrationRiskCard(data = current, isPersian = isPersian)
-        SunburnTimerCard(uvIndex = current.uvIndex, isDay = current.isDay, isPersian = isPersian)
-        MigraineHeadacheRiskCard(data = current, today = today, isPersian = isPersian)
-        AllergyComfortCard(data = current, isPersian = isPersian)
+        if (selectedCategory == "all" || selectedCategory == "energy") {
+            SectionHeader(if (isPersian) "انرژی و خانه" else "Energy & Home")
+            SolarEnergyCard(data = current, today = today, isPersian = isPersian)
+            WindPowerEstimateCard(windSpeedKmh = current.windSpeedKmh, isPersian = isPersian)
+            HvacEfficiencyCard(data = current, isPersian = isPersian)
+            SleepVentilationCard(data = current, airQuality = airQuality, isPersian = isPersian)
+            IndoorHumidityComfortCard(humidityPercent = current.humidityPercent, isPersian = isPersian)
+        }
+
+        if (selectedCategory == "all" || selectedCategory == "health") {
+            SectionHeader(if (isPersian) "سلامتی و آسایش" else "Health & Comfort")
+            DehydrationRiskCard(data = current, isPersian = isPersian)
+            SunburnTimerCard(uvIndex = current.uvIndex, isDay = current.isDay, isPersian = isPersian)
+            MigraineHeadacheRiskCard(data = current, today = today, isPersian = isPersian)
+            AllergyComfortCard(data = current, isPersian = isPersian)
+        }
     }
 }
 
