@@ -71,7 +71,7 @@ class WeatherAlertWorker(
     override suspend fun doWork(): Result {
         val store = FavoritesStore(applicationContext)
         val prefs = store.loadPreferences()
-        val city = store.loadFavorites().firstOrNull() ?: return Result.success()
+        val city = store.resolveWidgetCity() ?: return Result.success()
         val repository = WeatherRepository()
 
         val forecast = repository.fetchWeatherForecast(city, store).getOrNull() ?: return Result.retry()
@@ -168,7 +168,7 @@ class MorningSummaryWorker(
         val store = FavoritesStore(applicationContext)
         val prefs = store.loadPreferences()
         if (!prefs.morningAlertEnabled) return Result.success()
-        val city = store.loadFavorites().firstOrNull() ?: return Result.success()
+        val city = store.resolveWidgetCity() ?: return Result.success()
 
         val forecast = WeatherRepository().fetchWeatherForecast(city, store).getOrNull() ?: return Result.retry()
         val current = forecast.current
