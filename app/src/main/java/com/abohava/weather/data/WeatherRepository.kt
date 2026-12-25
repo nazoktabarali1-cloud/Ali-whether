@@ -92,12 +92,11 @@ class WeatherRepository {
     ): CityLocation = withContext(Dispatchers.IO) {
         val fallbackName = if (language == "fa") "موقعیت من" else "My Location"
 
-        // 1. Try OpenStreetMap Nominatim for accurate Persian/English city names
         val nominatim = runCatching {
             val url =
                 "https://nominatim.openstreetmap.org/reverse?format=json&lat=$latitude&lon=$longitude" +
                     "&zoom=10&addressdetails=1&accept-language=$language"
-            val body = httpGet(url, userAgent = "AliWhetherApp/2.1")
+            val body = httpGet(url, userAgent = "AliWhetherApp/2.2")
             val json = JSONObject(body)
             val addr = json.optJSONObject("address")
             val cityName = addr?.optString("city")
@@ -121,7 +120,6 @@ class WeatherRepository {
 
         if (nominatim != null) return@withContext nominatim
 
-        // 2. Fallback to Android Geocoder
         val androidCity = runCatching {
             val locale = if (language == "fa") Locale("fa", "IR") else Locale.ENGLISH
             @Suppress("DEPRECATION")
@@ -181,7 +179,7 @@ class WeatherRepository {
 
                 val nominatimUrl =
                     "https://nominatim.openstreetmap.org/search?q=$encoded&format=json&limit=1&accept-language=$language"
-                val nominatimResp = httpGet(nominatimUrl, userAgent = "AliWhetherApp/2.1")
+                val nominatimResp = httpGet(nominatimUrl, userAgent = "AliWhetherApp/2.2")
                 val arr = JSONArray(nominatimResp)
                 if (arr.length() == 0) {
                     throw IllegalStateException("Location not found")
@@ -200,9 +198,12 @@ class WeatherRepository {
             }
         }
 
-    suspend fun fetchHistoricalLast7Days(city: CityLocation): Result<List<HistoricalDayItem>> =
+    suspend fun fetchHistoricalLast7Days(
+        city: CityLocation,
+        cacheStore: FavoritesStore? = null
+    ): Result<List<HistoricalDayItem>> =
         withContext(Dispatchers.IO) {
-            runCatching {
+            val networkResult = runCatching {
                 val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
                 val cal = Calendar.getInstance()
                 cal.add(Calendar.DAY_OF_YEAR, -1)
@@ -215,30 +216,46 @@ class WeatherRepository {
                         "&start_date=$startDate&end_date=$endDate" +
                         "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto"
                 val response = httpGet(url)
-                val daily = JSONObject(response).getJSONObject("daily")
-                val dates = daily.getJSONArray("time")
-                val maxTemps = daily.getJSONArray("temperature_2m_max")
-                val minTemps = daily.getJSONArray("temperature_2m_min")
-                val precips = daily.optJSONArray("precipitation_sum")
-                val codes = daily.optJSONArray("weather_code")
+                cacheStore?.saveCachedHistoryJson(city.key, response)
+                parseHistorical(response)
+            }
 
-                val list = mutableListOf<HistoricalDayItem>()
-                for (i in 0 until dates.length()) {
-                    val rawDate = dates.getString(i)
-                    val shortDate = if (rawDate.length >= 10) rawDate.substring(5, 10) else rawDate
-                    list.add(
-                        HistoricalDayItem(
-                            dateLabel = shortDate,
-                            minTempC = if (!minTemps.isNull(i)) minTemps.getDouble(i) else 0.0,
-                            maxTempC = if (!maxTemps.isNull(i)) maxTemps.getDouble(i) else 0.0,
-                            precipitationMm = if (precips != null && !precips.isNull(i)) precips.getDouble(i) else 0.0,
-                            weatherCode = if (codes != null && !codes.isNull(i)) codes.getInt(i) else 0
-                        )
-                    )
+            if (networkResult.isSuccess) {
+                networkResult
+            } else {
+                val cached = cacheStore?.loadCachedHistoryJson(city.key)
+                if (cached != null) {
+                    runCatching { parseHistorical(cached) }
+                } else {
+                    networkResult
                 }
-                list.reversed()
             }
         }
+
+    private fun parseHistorical(response: String): List<HistoricalDayItem> {
+        val daily = JSONObject(response).getJSONObject("daily")
+        val dates = daily.getJSONArray("time")
+        val maxTemps = daily.getJSONArray("temperature_2m_max")
+        val minTemps = daily.getJSONArray("temperature_2m_min")
+        val precips = daily.optJSONArray("precipitation_sum")
+        val codes = daily.optJSONArray("weather_code")
+
+        val list = mutableListOf<HistoricalDayItem>()
+        for (i in 0 until dates.length()) {
+            val rawDate = dates.getString(i)
+            val shortDate = if (rawDate.length >= 10) rawDate.substring(5, 10) else rawDate
+            list.add(
+                HistoricalDayItem(
+                    dateLabel = shortDate,
+                    minTempC = if (!minTemps.isNull(i)) minTemps.getDouble(i) else 0.0,
+                    maxTempC = if (!maxTemps.isNull(i)) maxTemps.getDouble(i) else 0.0,
+                    precipitationMm = if (precips != null && !precips.isNull(i)) precips.getDouble(i) else 0.0,
+                    weatherCode = if (codes != null && !codes.isNull(i)) codes.getInt(i) else 0
+                )
+            )
+        }
+        return list.reversed()
+    }
 
     suspend fun fetchWeatherForecast(
         city: CityLocation,
