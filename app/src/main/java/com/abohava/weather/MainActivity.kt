@@ -41,11 +41,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Checkroom
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.DirectionsRun
@@ -53,19 +52,13 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.Grain
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocationCity
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.NightsStay
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.NotificationsOff
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Star
@@ -92,6 +85,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshContainer
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -106,6 +101,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
@@ -124,12 +120,14 @@ import com.abohava.weather.data.HistoricalDayItem
 import com.abohava.weather.data.HourlyForecastItem
 import com.abohava.weather.data.WeatherForecast
 import com.abohava.weather.data.WeatherRepository
+import com.abohava.weather.ui.components.CloudSyncDialog
 import com.abohava.weather.ui.components.GlassButton
 import com.abohava.weather.ui.components.GlassIconButton
 import com.abohava.weather.ui.components.GlassSurface
 import com.abohava.weather.ui.components.InsightsDashboardSection
 import com.abohava.weather.ui.components.MultiCityComparisonChartCard
 import com.abohava.weather.ui.components.RadarMapSection
+import com.abohava.weather.ui.components.SettingsDialog
 import com.abohava.weather.ui.components.SmartWeatherChecklistCard
 import com.abohava.weather.ui.components.SunPathArcCard
 import com.abohava.weather.ui.components.ThermalComfortCard
@@ -156,10 +154,10 @@ class MainActivity : ComponentActivity() {
             val store = remember(context) { FavoritesStore(context) }
             val savedPrefs = remember(store) { store.loadPreferences() }
 
-            var themeMode by rememberSaveable { mutableStateOf(savedPrefs.themeMode) }
-            var seasonTheme by rememberSaveable { mutableStateOf(savedPrefs.seasonTheme) }
-            var isPersian by rememberSaveable { mutableStateOf(savedPrefs.isPersian) }
-            var useFahrenheit by rememberSaveable { mutableStateOf(savedPrefs.useFahrenheit) }
+            var themeMode: String by rememberSaveable { mutableStateOf(savedPrefs.themeMode) }
+            var seasonTheme: String by rememberSaveable { mutableStateOf(savedPrefs.seasonTheme) }
+            var isPersian: Boolean by rememberSaveable { mutableStateOf(savedPrefs.isPersian) }
+            var useFahrenheit: Boolean by rememberSaveable { mutableStateOf(savedPrefs.useFahrenheit) }
 
             val systemDark = isSystemInDarkTheme()
             val isDark = when (themeMode) {
@@ -183,6 +181,12 @@ class MainActivity : ComponentActivity() {
                             themeMode = themeMode,
                             seasonTheme = seasonTheme,
                             useFahrenheit = useFahrenheit,
+                            onApplySyncedPreferences = { synced ->
+                                themeMode = synced.themeMode
+                                seasonTheme = synced.seasonTheme
+                                isPersian = synced.isPersian
+                                useFahrenheit = synced.useFahrenheit
+                            },
                             onToggleLanguage = {
                                 val next = !isPersian
                                 isPersian = next
@@ -231,6 +235,7 @@ private fun WeatherScreen(
     themeMode: String,
     seasonTheme: String,
     useFahrenheit: Boolean,
+    onApplySyncedPreferences: (AppPreferences) -> Unit,
     onToggleLanguage: () -> Unit,
     onCycleTheme: () -> Unit,
     onCycleSeason: () -> Unit,
@@ -241,10 +246,11 @@ private fun WeatherScreen(
     val savedPrefs = remember(favoritesStore) { favoritesStore.loadPreferences() }
     val scope = rememberCoroutineScope()
 
-    var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
-    var query by rememberSaveable { mutableStateOf("") }
+    var selectedTab: String by rememberSaveable { mutableStateOf(initialTab) }
+    var query: String by rememberSaveable { mutableStateOf("") }
     var favorites: List<CityLocation> by remember { mutableStateOf(favoritesStore.loadFavorites()) }
-    var currentCity by remember {
+    var widgetCityKey: String by remember { mutableStateOf(favoritesStore.loadWidgetCityKey()) }
+    var currentCity: CityLocation by remember {
         mutableStateOf(
             favorites.firstOrNull()
                 ?: CityLocation(name = "Tehran", country = "Iran", latitude = 35.6892, longitude = 51.3890)
@@ -252,15 +258,18 @@ private fun WeatherScreen(
     }
     var forecast: WeatherForecast? by remember { mutableStateOf(null) }
     var historyItems: List<HistoricalDayItem> by remember { mutableStateOf(emptyList()) }
-    var isLoadingHistory by remember { mutableStateOf(false) }
+    var isLoadingHistory: Boolean by remember { mutableStateOf(false) }
     var multiCityMap: Map<String, WeatherForecast> by remember { mutableStateOf(emptyMap()) }
-    var isLoading by remember { mutableStateOf(false) }
-    var isLoadingMulti by remember { mutableStateOf(false) }
-    var alertsEnabled by rememberSaveable { mutableStateOf(savedPrefs.alertsEnabled) }
-    var morningEnabled by rememberSaveable { mutableStateOf(savedPrefs.morningAlertEnabled) }
-    var statusBarEnabled by rememberSaveable { mutableStateOf(savedPrefs.statusBarEnabled) }
+    var isLoading: Boolean by remember { mutableStateOf(false) }
+    var isLoadingMulti: Boolean by remember { mutableStateOf(false) }
+    var alertsEnabled: Boolean by rememberSaveable { mutableStateOf(savedPrefs.alertsEnabled) }
+    var morningEnabled: Boolean by rememberSaveable { mutableStateOf(savedPrefs.morningAlertEnabled) }
+    var statusBarEnabled: Boolean by rememberSaveable { mutableStateOf(savedPrefs.statusBarEnabled) }
+    var showSettingsDialog: Boolean by rememberSaveable { mutableStateOf(false) }
+    var showSyncDialog: Boolean by rememberSaveable { mutableStateOf(false) }
     var errorMessage: String? by remember { mutableStateOf(null) }
 
+    val pullToRefreshState = rememberPullToRefreshState()
     val isCurrentFavorite = favorites.any { it.key == currentCity.key }
 
     fun toggleFavorite(city: CityLocation) {
@@ -277,6 +286,10 @@ private fun WeatherScreen(
         val updated = favorites.filterNot { it.key == city.key }
         favorites = updated
         favoritesStore.saveFavorites(updated)
+        if (widgetCityKey == city.key) {
+            widgetCityKey = ""
+            favoritesStore.saveWidgetCityKey("")
+        }
         multiCityMap = multiCityMap - city.key
     }
 
@@ -296,10 +309,27 @@ private fun WeatherScreen(
         )
     }
 
+    fun refreshWidgetForCity(city: CityLocation, data: WeatherForecast) {
+        val desc = weatherCodeLabel(data.current.weatherCode, isPersian)
+        val details = if (isPersian) {
+            "رطوبت: ${data.current.humidityPercent}% | باد: ${data.current.windSpeedKmh.roundToInt()} km/h"
+        } else {
+            "Humidity: ${data.current.humidityPercent}% | Wind: ${data.current.windSpeedKmh.roundToInt()} km/h"
+        }
+        WidgetUpdater.saveAndRefresh(
+            context = context,
+            cityName = city.name,
+            temperatureText = formatTemperature(data.current.temperatureC, useFahrenheit),
+            description = desc,
+            details = details,
+            updated = data.current.lastUpdated
+        )
+    }
+
     fun loadHistoryFor(city: CityLocation) {
         scope.launch {
             isLoadingHistory = true
-            repository.fetchHistoricalLast7Days(city)
+            repository.fetchHistoricalLast7Days(city, favoritesStore)
                 .onSuccess { historyItems = it }
             isLoadingHistory = false
         }
@@ -313,21 +343,11 @@ private fun WeatherScreen(
                 .onSuccess { data ->
                     forecast = data
                     favoritesStore.saveLastTemp(city.key, data.current.temperatureC)
-                    val desc = weatherCodeLabel(data.current.weatherCode, isPersian)
-                    val details = if (isPersian) {
-                        "رطوبت: ${data.current.humidityPercent}% | باد: ${data.current.windSpeedKmh.roundToInt()} km/h"
-                    } else {
-                        "Humidity: ${data.current.humidityPercent}% | Wind: ${data.current.windSpeedKmh.roundToInt()} km/h"
+                    val targetWidgetCity = favoritesStore.resolveWidgetCity()
+                    if (targetWidgetCity == null || targetWidgetCity.key == city.key) {
+                        refreshWidgetForCity(city, data)
+                        updateStatusBarIfEnabled(data)
                     }
-                    WidgetUpdater.saveAndRefresh(
-                        context = context,
-                        cityName = data.current.cityName,
-                        temperatureText = formatTemperature(data.current.temperatureC, useFahrenheit),
-                        description = desc,
-                        details = details,
-                        updated = data.current.lastUpdated
-                    )
-                    updateStatusBarIfEnabled(data)
                     loadHistoryFor(city)
                 }
                 .onFailure {
@@ -352,6 +372,17 @@ private fun WeatherScreen(
             }
             multiCityMap = resultMap
             isLoadingMulti = false
+        }
+    }
+
+    if (pullToRefreshState.isRefreshing) {
+        LaunchedEffect(Unit) {
+            if (selectedTab == "cities") {
+                loadMultiCityWeather()
+            } else {
+                loadWeather(currentCity)
+            }
+            pullToRefreshState.endRefresh()
         }
     }
 
@@ -640,6 +671,68 @@ private fun WeatherScreen(
         }
     }
 
+    if (showSettingsDialog) {
+        SettingsDialog(
+            isPersian = isPersian,
+            useFahrenheit = useFahrenheit,
+            themeMode = themeMode,
+            seasonTheme = seasonTheme,
+            alertsEnabled = alertsEnabled,
+            morningEnabled = morningEnabled,
+            statusBarEnabled = statusBarEnabled,
+            favorites = favorites,
+            widgetCityKey = widgetCityKey,
+            onDismiss = { showSettingsDialog = false },
+            onToggleLanguage = onToggleLanguage,
+            onToggleUnit = onToggleUnit,
+            onCycleTheme = onCycleTheme,
+            onCycleSeason = onCycleSeason,
+            onToggleAlerts = { toggleBackgroundAlerts() },
+            onToggleMorning = { toggleMorningSummary() },
+            onToggleStatusBar = { toggleStatusBarTemp() },
+            onSelectWidgetCity = { city ->
+                widgetCityKey = city.key
+                favoritesStore.saveWidgetCityKey(city.key)
+                multiCityMap[city.key]?.let { refreshWidgetForCity(city, it) }
+                    ?: if (city.key == currentCity.key) {
+                        forecast?.let { refreshWidgetForCity(city, it) }
+                    } else {
+                        scope.launch {
+                            repository.fetchWeatherForecast(city, favoritesStore).onSuccess {
+                                refreshWidgetForCity(city, it)
+                            }
+                        }
+                    }
+            },
+            onOpenCloudSync = { showSyncDialog = true }
+        )
+    }
+
+    if (showSyncDialog) {
+        CloudSyncDialog(
+            store = favoritesStore,
+            isPersian = isPersian,
+            onDismiss = { showSyncDialog = false },
+            onPulledData = { result ->
+                if (result.appliedRemoteData) {
+                    favorites = result.favorites
+                    alertsEnabled = result.preferences.alertsEnabled
+                    morningEnabled = result.preferences.morningAlertEnabled
+                    statusBarEnabled = result.preferences.statusBarEnabled
+                    onApplySyncedPreferences(result.preferences)
+                    val firstCity = result.favorites.firstOrNull()
+                    if (firstCity != null && result.favorites.none { it.key == currentCity.key }) {
+                        currentCity = firstCity
+                        loadWeather(firstCity)
+                    }
+                    if (selectedTab == "cities") {
+                        loadMultiCityWeather()
+                    }
+                }
+            }
+        )
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -659,46 +752,37 @@ private fun WeatherScreen(
                 },
                 actions = {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(end = 6.dp)
+                        modifier = Modifier.padding(end = 8.dp)
                     ) {
-                        GlassButton(
-                            onClick = onToggleUnit,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                            shape = RoundedCornerShape(12.dp)
+                        GlassIconButton(onClick = { requestGpsLocation() }, size = 36.dp) {
+                            Icon(Icons.Rounded.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                        GlassIconButton(
+                            onClick = { showSyncDialog = true },
+                            size = 36.dp,
+                            accentColor = MaterialTheme.colorScheme.primary
                         ) {
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                Text(
-                                    text = if (useFahrenheit) "°F" else "°C",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp
-                                )
-                            }
-                        }
-                        GlassIconButton(onClick = { requestGpsLocation() }, size = 34.dp) {
-                            Icon(Icons.Rounded.MyLocation, contentDescription = null, modifier = Modifier.size(17.dp))
-                        }
-                        GlassIconButton(onClick = onToggleLanguage, size = 34.dp) {
-                            Icon(Icons.Rounded.Language, contentDescription = null, modifier = Modifier.size(17.dp))
-                        }
-                        GlassIconButton(onClick = onCycleTheme, size = 34.dp) {
                             Icon(
-                                imageVector = when (themeMode) {
-                                    AppPreferences.THEME_DARK -> Icons.Rounded.DarkMode
-                                    AppPreferences.THEME_LIGHT -> Icons.Rounded.LightMode
-                                    else -> Icons.Rounded.BrightnessAuto
-                                },
-                                contentDescription = null,
-                                modifier = Modifier.size(17.dp)
+                                Icons.Rounded.CloudSync,
+                                contentDescription = if (isPersian) "همگام‌سازی ابری" else "Cloud Sync",
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                         GlassIconButton(
                             onClick = { loadWeather(currentCity) },
                             enabled = !isLoading,
-                            size = 34.dp
+                            size = 36.dp
                         ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                        GlassIconButton(onClick = { showSettingsDialog = true }, size = 36.dp) {
+                            Icon(
+                                Icons.Rounded.Settings,
+                                contentDescription = if (isPersian) "تنظیمات" else "Settings",
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                 }
@@ -740,6 +824,7 @@ private fun WeatherScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .nestedScroll(pullToRefreshState.nestedScrollConnection)
         ) {
             val isWideScreen = maxWidth >= 600.dp
 
@@ -844,64 +929,6 @@ private fun WeatherScreen(
                                             fontSize = 13.sp
                                         )
                                     }
-                                }
-                            }
-                        }
-
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            contentPadding = PaddingValues(horizontal = 2.dp)
-                        ) {
-                            item {
-                                GlassButton(
-                                    onClick = { toggleBackgroundAlerts() },
-                                    shape = RoundedCornerShape(50),
-                                    accentColor = if (alertsEnabled) MaterialTheme.colorScheme.primary else Color.White,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                                ) {
-                                    Icon(
-                                        if (alertsEnabled) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsOff,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(if (isPersian) "هشدارها" else "Alerts", fontSize = 12.sp)
-                                }
-                            }
-                            item {
-                                GlassButton(
-                                    onClick = { toggleMorningSummary() },
-                                    shape = RoundedCornerShape(50),
-                                    accentColor = if (morningEnabled) MaterialTheme.colorScheme.primary else Color.White,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                                ) {
-                                    Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(if (isPersian) "اعلان صبح" else "7 AM", fontSize = 12.sp)
-                                }
-                            }
-                            item {
-                                GlassButton(
-                                    onClick = { toggleStatusBarTemp() },
-                                    shape = RoundedCornerShape(50),
-                                    accentColor = if (statusBarEnabled) MaterialTheme.colorScheme.primary else Color.White,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                                ) {
-                                    Icon(Icons.Rounded.PushPin, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(if (isPersian) "نوار وضعیت" else "Status Bar", fontSize = 12.sp)
-                                }
-                            }
-                            item {
-                                GlassButton(
-                                    onClick = onCycleSeason,
-                                    shape = RoundedCornerShape(50),
-                                    accentColor = if (seasonTheme != AppPreferences.SEASON_DEFAULT) MaterialTheme.colorScheme.primary else Color.White,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                                ) {
-                                    Icon(Icons.Rounded.Palette, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(seasonLabel(seasonTheme, isPersian), fontSize = 12.sp)
                                 }
                             }
                         }
@@ -1164,6 +1191,13 @@ private fun WeatherScreen(
                     }
                 }
             }
+
+            PullToRefreshContainer(
+                state = pullToRefreshState,
+                modifier = Modifier.align(Alignment.TopCenter),
+                containerColor = Color(0xFF10141C),
+                contentColor = MaterialTheme.colorScheme.primary
+            )
         }
     }
 }
@@ -2067,17 +2101,6 @@ private fun MetricCard(
                 )
             }
         }
-    }
-}
-
-private fun seasonLabel(season: String, isPersian: Boolean): String {
-    return when (season) {
-        AppPreferences.SEASON_AUTO -> if (isPersian) "فصل: خودکار" else "Auto"
-        AppPreferences.SEASON_SPRING -> if (isPersian) "بهار" else "Spring"
-        AppPreferences.SEASON_SUMMER -> if (isPersian) "تابستان" else "Summer"
-        AppPreferences.SEASON_AUTUMN -> if (isPersian) "پاییز" else "Autumn"
-        AppPreferences.SEASON_WINTER -> if (isPersian) "زمستان" else "Winter"
-        else -> if (isPersian) "تم عادی" else "Default"
     }
 }
 
