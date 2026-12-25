@@ -27,6 +27,19 @@ data class AppPreferences(
     }
 }
 
+data class SyncSettings(
+    val serverUrl: String = DEFAULT_SERVER_URL,
+    val userId: String = DEFAULT_USER_ID,
+    val apiKey: String = "",
+    val lastSyncAt: Long = 0L,
+    val dataUpdatedAt: Long = 0L
+) {
+    companion object {
+        const val DEFAULT_SERVER_URL = "https://ali-office.onrender.com"
+        const val DEFAULT_USER_ID = "ali"
+    }
+}
+
 class FavoritesStore(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -50,7 +63,7 @@ class FavoritesStore(context: Context) {
         }.getOrDefault(defaultCities())
     }
 
-    fun saveFavorites(cities: List<CityLocation>) {
+    fun saveFavorites(cities: List<CityLocation>, updateTimestamp: Boolean = true) {
         val array = JSONArray()
         cities.forEach { city ->
             val obj = JSONObject()
@@ -60,7 +73,28 @@ class FavoritesStore(context: Context) {
                 .put("longitude", city.longitude)
             array.put(obj)
         }
-        prefs.edit().putString(KEY_FAVORITES, array.toString()).apply()
+        val editor = prefs.edit().putString(KEY_FAVORITES, array.toString())
+        if (updateTimestamp) {
+            editor.putLong(KEY_DATA_UPDATED_AT, System.currentTimeMillis())
+        }
+        editor.apply()
+    }
+
+    fun loadWidgetCityKey(): String {
+        return prefs.getString(KEY_WIDGET_CITY_KEY, "") ?: ""
+    }
+
+    fun saveWidgetCityKey(cityKey: String) {
+        prefs.edit().putString(KEY_WIDGET_CITY_KEY, cityKey).apply()
+    }
+
+    fun resolveWidgetCity(): CityLocation? {
+        val favorites = loadFavorites()
+        val key = loadWidgetCityKey()
+        if (key.isNotBlank()) {
+            favorites.firstOrNull { it.key == key }?.let { return it }
+        }
+        return favorites.firstOrNull()
     }
 
     fun loadPreferences(): AppPreferences {
@@ -79,32 +113,103 @@ class FavoritesStore(context: Context) {
         )
     }
 
+    fun saveAllPreferences(appPrefs: AppPreferences, updateTimestamp: Boolean = true) {
+        val editor = prefs.edit()
+            .putString(KEY_THEME_MODE, appPrefs.themeMode)
+            .putString(KEY_SEASON_THEME, appPrefs.seasonTheme)
+            .putBoolean(KEY_PERSIAN, appPrefs.isPersian)
+            .putBoolean(KEY_FAHRENHEIT, appPrefs.useFahrenheit)
+            .putBoolean(KEY_ALERTS_ENABLED, appPrefs.alertsEnabled)
+            .putBoolean(KEY_MORNING_ENABLED, appPrefs.morningAlertEnabled)
+            .putBoolean(KEY_STATUS_BAR_ENABLED, appPrefs.statusBarEnabled)
+        if (updateTimestamp) {
+            editor.putLong(KEY_DATA_UPDATED_AT, System.currentTimeMillis())
+        }
+        editor.apply()
+    }
+
     fun saveThemeMode(mode: String) {
-        prefs.edit().putString(KEY_THEME_MODE, mode).apply()
+        prefs.edit()
+            .putString(KEY_THEME_MODE, mode)
+            .putLong(KEY_DATA_UPDATED_AT, System.currentTimeMillis())
+            .apply()
     }
 
     fun saveSeasonTheme(season: String) {
-        prefs.edit().putString(KEY_SEASON_THEME, season).apply()
+        prefs.edit()
+            .putString(KEY_SEASON_THEME, season)
+            .putLong(KEY_DATA_UPDATED_AT, System.currentTimeMillis())
+            .apply()
     }
 
     fun savePersian(isPersian: Boolean) {
-        prefs.edit().putBoolean(KEY_PERSIAN, isPersian).apply()
+        prefs.edit()
+            .putBoolean(KEY_PERSIAN, isPersian)
+            .putLong(KEY_DATA_UPDATED_AT, System.currentTimeMillis())
+            .apply()
     }
 
     fun saveUseFahrenheit(useFahrenheit: Boolean) {
-        prefs.edit().putBoolean(KEY_FAHRENHEIT, useFahrenheit).apply()
+        prefs.edit()
+            .putBoolean(KEY_FAHRENHEIT, useFahrenheit)
+            .putLong(KEY_DATA_UPDATED_AT, System.currentTimeMillis())
+            .apply()
     }
 
     fun saveAlertsEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_ALERTS_ENABLED, enabled).apply()
+        prefs.edit()
+            .putBoolean(KEY_ALERTS_ENABLED, enabled)
+            .putLong(KEY_DATA_UPDATED_AT, System.currentTimeMillis())
+            .apply()
     }
 
     fun saveMorningAlertEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_MORNING_ENABLED, enabled).apply()
+        prefs.edit()
+            .putBoolean(KEY_MORNING_ENABLED, enabled)
+            .putLong(KEY_DATA_UPDATED_AT, System.currentTimeMillis())
+            .apply()
     }
 
     fun saveStatusBarEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_STATUS_BAR_ENABLED, enabled).apply()
+        prefs.edit()
+            .putBoolean(KEY_STATUS_BAR_ENABLED, enabled)
+            .putLong(KEY_DATA_UPDATED_AT, System.currentTimeMillis())
+            .apply()
+    }
+
+    fun loadSyncSettings(): SyncSettings {
+        val url = prefs.getString(KEY_SYNC_SERVER_URL, SyncSettings.DEFAULT_SERVER_URL)
+            ?.trim()
+            .takeIf { !it.isNullOrEmpty() }
+            ?: SyncSettings.DEFAULT_SERVER_URL
+        val user = prefs.getString(KEY_SYNC_USER_ID, SyncSettings.DEFAULT_USER_ID)
+            ?.trim()
+            .takeIf { !it.isNullOrEmpty() }
+            ?: SyncSettings.DEFAULT_USER_ID
+        return SyncSettings(
+            serverUrl = url,
+            userId = user,
+            apiKey = prefs.getString(KEY_SYNC_API_KEY, "") ?: "",
+            lastSyncAt = prefs.getLong(KEY_SYNC_LAST_AT, 0L),
+            dataUpdatedAt = prefs.getLong(KEY_DATA_UPDATED_AT, 0L)
+        )
+    }
+
+    fun saveSyncSettings(serverUrl: String, userId: String, apiKey: String) {
+        val cleanUrl = serverUrl.trim().trimEnd('/').ifEmpty { SyncSettings.DEFAULT_SERVER_URL }
+        val cleanUser = userId.trim().ifEmpty { SyncSettings.DEFAULT_USER_ID }
+        prefs.edit()
+            .putString(KEY_SYNC_SERVER_URL, cleanUrl)
+            .putString(KEY_SYNC_USER_ID, cleanUser)
+            .putString(KEY_SYNC_API_KEY, apiKey.trim())
+            .apply()
+    }
+
+    fun saveSyncTimestamps(lastSyncAt: Long, dataUpdatedAt: Long) {
+        prefs.edit()
+            .putLong(KEY_SYNC_LAST_AT, lastSyncAt)
+            .putLong(KEY_DATA_UPDATED_AT, dataUpdatedAt)
+            .apply()
     }
 
     fun saveLastTemp(cityKey: String, tempC: Double) {
@@ -130,6 +235,14 @@ class FavoritesStore(context: Context) {
         return weatherJson to aqiJson
     }
 
+    fun saveCachedHistoryJson(cityKey: String, historyJson: String) {
+        prefs.edit().putString(KEY_HISTORY_CACHE_PREFIX + cityKey, historyJson).apply()
+    }
+
+    fun loadCachedHistoryJson(cityKey: String): String? {
+        return prefs.getString(KEY_HISTORY_CACHE_PREFIX + cityKey, null)
+    }
+
     private fun defaultCities(): List<CityLocation> = listOf(
         CityLocation(name = "Tehran", country = "Iran", latitude = 35.6892, longitude = 51.3890)
     )
@@ -137,6 +250,7 @@ class FavoritesStore(context: Context) {
     companion object {
         private const val PREFS_NAME = "abohava_prefs"
         private const val KEY_FAVORITES = "favorite_cities"
+        private const val KEY_WIDGET_CITY_KEY = "widget_city_key"
         private const val KEY_THEME_MODE = "theme_mode_v2"
         private const val KEY_SEASON_THEME = "season_theme_v2"
         private const val KEY_PERSIAN = "is_persian"
@@ -147,5 +261,11 @@ class FavoritesStore(context: Context) {
         private const val KEY_LAST_TEMP_PREFIX = "last_temp_"
         private const val KEY_CACHE_PREFIX = "cache_weather_"
         private const val KEY_AQI_CACHE_PREFIX = "cache_aqi_"
+        private const val KEY_HISTORY_CACHE_PREFIX = "cache_history_"
+        private const val KEY_SYNC_SERVER_URL = "sync_server_url"
+        private const val KEY_SYNC_USER_ID = "sync_user_id"
+        private const val KEY_SYNC_API_KEY = "sync_api_key"
+        private const val KEY_SYNC_LAST_AT = "sync_last_at"
+        private const val KEY_DATA_UPDATED_AT = "data_updated_at"
     }
 }
