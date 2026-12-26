@@ -1,162 +1,314 @@
 package com.abohava.weather.ui.components
 
-import com.abohava.weather.data.CurrentWeather
-import com.abohava.weather.data.DailyForecastItem
-import com.abohava.weather.data.HistoricalDayItem
-import com.abohava.weather.data.HourlyForecastItem
-import com.abohava.weather.data.WeatherForecast
-import kotlin.math.exp
-import kotlin.math.pow
-import kotlin.math.sqrt
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CompareArrows
+import androidx.compose.material.icons.rounded.Eco
+import androidx.compose.material.icons.rounded.Grain
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.ShowChart
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
-data class AdvancedWeatherMetrics(
-    val airDensityKgM3: Double,
-    val humidityRatioGKg: Double,
-    val vpdKpa: Double,
-    val growingDegreeDays: Double,
-    val heatingDegreeDays: Double,
-    val coolingDegreeDays: Double,
-    val linearSlopePerDayC: Double,
-    val linearTempDelta15dC: Double,
-    val hasHistoricalBaseline: Boolean,
-    val historicalAvgHighC: Double,
-    val anomalyVsHistoryC: Double,
-    val past7dPrecipMm: Double,
-    val upcomingRainyDaysCount: Int,
-    val windCvPercent: Double,
-    val windGustProxyFactor: Double,
-    val comfortZoneHours: Int,
-    val visibilityScore: Int,
-    val uvDailyDoseApprox: Double,
-    val daylightHours: Double
-)
+// 43. Moist Air Density Card
+@Composable
+fun AirDensityCard(metrics: AdvancedWeatherMetrics, isPersian: Boolean) {
+    val rho = metrics.airDensityKgM3
+    val note = when {
+        rho >= 1.28 -> if (isPersian) "هوای چگال‌تر (مقاومت بیشتر در برابر باد/پهپاد)" else "Denser air (stronger lift & drag)"
+        rho <= 1.15 -> if (isPersian) "هوای رقیق‌تر (مناسب‌تر برای دویدن با مقاومت کم)" else "Thinner air (less aerodynamic drag)"
+        else -> if (isPersian) "چگالی استاندارد نزدیک سطح دریا" else "Near standard sea-level density"
+    }
+    MetricInsightRowCard(
+        icon = Icons.Rounded.Science,
+        title = if (isPersian) "چگالی هوای مرطوب" else "Moist Air Density",
+        subtitle = note,
+        valueText = "${String.format("%.3f", rho)} kg/m³",
+        accent = Color(0xFF90CAF9)
+    )
+}
 
-object AdvancedInsightsEngine {
+// 44. Humidity Mixing Ratio Card
+@Composable
+fun HumidityRatioCard(metrics: AdvancedWeatherMetrics, isPersian: Boolean) {
+    val ratio = metrics.humidityRatioGKg
+    val note = when {
+        ratio >= 14.0 -> if (isPersian) "محتوای بخار آب بالا (هوای شرجی)" else "High moisture content (muggy)"
+        ratio <= 4.0 -> if (isPersian) "محتوای بخار آب کم (هوای خشک)" else "Low moisture content (dry air)"
+        else -> if (isPersian) "میزان رطوبت مطلق در بازه متعادل" else "Moderate absolute moisture"
+    }
+    MetricInsightRowCard(
+        icon = Icons.Rounded.WaterDrop,
+        title = if (isPersian) "نسبت اختلاط رطوبت" else "Humidity Ratio",
+        subtitle = note,
+        valueText = "${String.format("%.1f", ratio)} g/kg",
+        accent = Color(0xFF4FC3F7)
+    )
+}
 
-    private const val RD = 287.058 // Dry air gas constant J/(kg·K)
-    private const val RV = 461.495 // Water vapor gas constant J/(kg·K)
+// 45. Vapor Pressure Deficit (VPD) Card
+@Composable
+fun VaporPressureDeficitCard(metrics: AdvancedWeatherMetrics, isPersian: Boolean) {
+    val vpd = metrics.vpdKpa
+    val (note, color) = when {
+        vpd < 0.4 -> (if (isPersian) "خیلی مرطوب؛ تبخیر گیاه کند است" else "Very humid; slow transpiration") to Color(0xFF4FC3F7)
+        vpd <= 1.2 -> (if (isPersian) "محدوده ایده‌آل برای رشد گیاهان و گلخانه" else "Optimal range for plant growth") to Color(0xFF66BB6A)
+        vpd <= 1.8 -> (if (isPersian) "نسبتاً خشک؛ نیاز آبی گیاهان بالاتر می‌رود" else "Moderately dry; higher water demand") to Color(0xFFFFCA28)
+        else -> (if (isPersian) "تنش خشکی بالا برای گیاهان" else "High drying stress for plants") to Color(0xFFEF5350)
+    }
+    MetricInsightRowCard(
+        icon = Icons.Rounded.Eco,
+        title = if (isPersian) "کمبود فشار بخار (VPD)" else "Vapor Pressure Deficit (VPD)",
+        subtitle = note,
+        valueText = "${String.format("%.2f", vpd)} kPa",
+        accent = color
+    )
+}
 
-    fun analyze(
-        forecast: WeatherForecast,
-        historyItems: List<HistoricalDayItem>
-    ): AdvancedWeatherMetrics {
-        val current: CurrentWeather = forecast.current
-        val hourly: List<HourlyForecastItem> = forecast.hourly
-        val daily: List<DailyForecastItem> = forecast.daily
-        val today: DailyForecastItem? = daily.firstOrNull()
+// 46. Growing Degree Days (GDD) Card
+@Composable
+fun GrowingDegreeDaysCard(metrics: AdvancedWeatherMetrics, isPersian: Boolean) {
+    val gdd = metrics.growingDegreeDays
+    val note = if (gdd > 0.0) {
+        if (isPersian) "دمای فعال برای رشد گیاهان (پایه ۱۰°C)" else "Active thermal units for growth (base 10°C)"
+    } else {
+        if (isPersian) "زیر دمای پایه رشد؛ فعالیت گیاهی حداقل است" else "Below base temp; minimal growth activity"
+    }
+    MetricInsightRowCard(
+        icon = Icons.Rounded.Eco,
+        title = if (isPersian) "درجه-روز رشد (GDD)" else "Growing Degree Days",
+        subtitle = note,
+        valueText = String.format("%.1f", gdd),
+        accent = Color(0xFF81C784)
+    )
+}
 
-        val tempK = current.temperatureC + 273.15
-        val pressurePa = (if (current.pressureHpa > 800.0) current.pressureHpa else 1013.25) * 100.0
-        val satVaporHpa = 6.112 * exp((17.67 * current.temperatureC) / (current.temperatureC + 243.5))
-        val actualVaporHpa = satVaporHpa * (current.humidityPercent.coerceIn(1, 100) / 100.0)
-        val vaporPa = actualVaporHpa * 100.0
-        val dryPa = (pressurePa - vaporPa).coerceAtLeast(1000.0)
+// 47. Heating & Cooling Degree Days (HDD / CDD) Card
+@Composable
+fun HeatingCoolingDegreeDaysCard(metrics: AdvancedWeatherMetrics, isPersian: Boolean) {
+    val isHeating = metrics.heatingDegreeDays >= metrics.coolingDegreeDays
+    val value = if (isHeating) metrics.heatingDegreeDays else metrics.coolingDegreeDays
+    val title = if (isPersian) "بار انرژی (HDD / CDD)" else "Energy Degree Days"
+    val note = if (isHeating) {
+        if (isPersian) "نیاز به گرمایش (پایه ۱۸°C)" else "Heating demand (base 18°C)"
+    } else {
+        if (isPersian) "نیاز به سرمایش (پایه ۱۸°C)" else "Cooling demand (base 18°C)"
+    }
+    val tag = if (isHeating) "HDD ${String.format("%.1f", value)}" else "CDD ${String.format("%.1f", value)}"
+    MetricInsightRowCard(
+        icon = Icons.Rounded.Bolt,
+        title = title,
+        subtitle = note,
+        valueText = tag,
+        accent = if (isHeating) Color(0xFFFF8A65) else Color(0xFF4FC3F7)
+    )
+}
 
-        // Exact moist air density (kg/m^3)
-        val airDensity = (dryPa / (RD * tempK)) + (vaporPa / (RV * tempK))
+// 48. 15-Day Linear Regression Temperature Trend Card
+@Composable
+fun LinearTempTrend15dCard(metrics: AdvancedWeatherMetrics, useFahrenheit: Boolean, isPersian: Boolean) {
+    val slope = if (useFahrenheit) metrics.linearSlopePerDayC * 9.0 / 5.0 else metrics.linearSlopePerDayC
+    val total = if (useFahrenheit) metrics.linearTempDelta15dC * 9.0 / 5.0 else metrics.linearTempDelta15dC
+    val unit = if (useFahrenheit) "°F" else "°C"
+    val sign = if (total >= 0.0) "+" else ""
+    val (label, color) = when {
+        metrics.linearSlopePerDayC >= 0.25 -> (if (isPersian) "روند افزایشی دما در ۱۵ روز آینده" else "Warming trend over next 15 days") to Color(0xFFFF8A65)
+        metrics.linearSlopePerDayC <= -0.25 -> (if (isPersian) "روند کاهشی دما در ۱۵ روز آینده" else "Cooling trend over next 15 days") to Color(0xFF4FC3F7)
+        else -> (if (isPersian) "روند دمایی نسبتاً ثابت" else "Flat / steady 15-day trend") to Color(0xFF66BB6A)
+    }
+    MetricInsightRowCard(
+        icon = Icons.Rounded.ShowChart,
+        title = if (isPersian) "رگرسیون خطی ۱۵ روزه" else "15-Day Linear Trend",
+        subtitle = label,
+        valueText = "$sign${String.format("%.1f", total)}$unit (${String.format("%.2f", slope)}/d)",
+        accent = color
+    )
+}
 
-        // Humidity / Mixing ratio (g of water vapor per kg of dry air)
-        val pressureHpaSafe = (pressurePa / 100.0).coerceAtLeast(500.0)
-        val humidityRatio = (621.97 * (actualVaporHpa / (pressureHpaSafe - actualVaporHpa).coerceAtLeast(1.0)))
-            .coerceIn(0.0, 50.0)
+// 49. Historical Temperature Anomaly Card
+@Composable
+fun HistoricalAnomalyCard(metrics: AdvancedWeatherMetrics, useFahrenheit: Boolean, isPersian: Boolean) {
+    val diff = if (useFahrenheit) metrics.anomalyVsHistoryC * 9.0 / 5.0 else metrics.anomalyVsHistoryC
+    val avg = if (useFahrenheit) metrics.historicalAvgHighC * 9.0 / 5.0 + 32.0 else metrics.historicalAvgHighC
+    val unit = if (useFahrenheit) "°F" else "°C"
+    val sign = if (diff >= 0.0) "+" else ""
+    val subtitle = if (metrics.hasHistoricalBaseline) {
+        if (isPersian) "میانگین بیشینه ۷ روز قبل: ${avg.roundToInt()}$unit" else "7-day avg high: ${avg.roundToInt()}$unit"
+    } else {
+        if (isPersian) "داده تاریخی هنوز بارگذاری نشده است" else "Historical baseline loading..."
+    }
+    val color = when {
+        abs(metrics.anomalyVsHistoryC) < 1.5 -> Color(0xFF66BB6A)
+        metrics.anomalyVsHistoryC > 0 -> Color(0xFFFF8A65)
+        else -> Color(0xFF4FC3F7)
+    }
+    MetricInsightRowCard(
+        icon = Icons.Rounded.CompareArrows,
+        title = if (isPersian) "انحراف دمای امروز" else "Temperature Anomaly",
+        subtitle = subtitle,
+        valueText = if (metrics.hasHistoricalBaseline) "$sign${String.format("%.1f", diff)}$unit" else "--",
+        accent = color
+    )
+}
 
-        // Vapor Pressure Deficit (kPa)
-        val vpdKpa = ((satVaporHpa - actualVaporHpa) / 10.0).coerceAtLeast(0.0)
+// 50. Precipitation Balance & Drought/Flood Risk Card
+@Composable
+fun PrecipitationAccumulationRiskCard(metrics: AdvancedWeatherMetrics, isPersian: Boolean) {
+    val pastRain = metrics.past7dPrecipMm
+    val upcomingDays = metrics.upcomingRainyDaysCount
+    val (status, color) = when {
+        pastRain >= 35.0 || upcomingDays >= 6 -> (if (isPersian) "رطوبت خاک بالا / ریسک آبگرفتگی" else "Wet balance / runoff risk") to Color(0xFF4FC3F7)
+        pastRain <= 1.0 && upcomingDays == 0 -> (if (isPersian) "بیلان خشک / نیاز به آبیاری" else "Dry balance / irrigation advised") to Color(0xFFFFB74D)
+        else -> (if (isPersian) "تعادل بارش متعادل" else "Balanced precipitation outlook") to Color(0xFF66BB6A)
+    }
+    MetricInsightRowCard(
+        icon = Icons.Rounded.Grain,
+        title = if (isPersian) "بیلان بارش (گذشته + پیش رو)" else "Precipitation Balance",
+        subtitle = status,
+        valueText = "${String.format("%.1f", pastRain)}mm • ${upcomingDays}d",
+        accent = color
+    )
+}
 
-        // Degree Days (GDD base 10°C, HDD/CDD base 18°C)
-        val tMeanToday = if (today != null) (today.minTempC + today.maxTempC) / 2.0 else current.temperatureC
-        val gdd = (tMeanToday - 10.0).coerceAtLeast(0.0)
-        val hdd = (18.0 - tMeanToday).coerceAtLeast(0.0)
-        val cdd = (tMeanToday - 18.0).coerceAtLeast(0.0)
+// 51. Wind Shear / Volatility (CV% & Gust Factor) Card
+@Composable
+fun WindShearVolatilityCard(metrics: AdvancedWeatherMetrics, isPersian: Boolean) {
+    val cv = metrics.windCvPercent
+    val gf = metrics.windGustProxyFactor
+    val (label, color) = when {
+        cv >= 55.0 || gf >= 2.2 -> (if (isPersian) "تلاطم زیاد باد در طول روز" else "High wind volatility") to Color(0xFFEF5350)
+        cv >= 30.0 -> (if (isPersian) "تغییرات متوسط باد" else "Moderate wind volatility") to Color(0xFFFFCA28)
+        else -> (if (isPersian) "جریان باد پایدار و کم‌نوسان" else "Steady, predictable wind") to Color(0xFF66BB6A)
+    }
+    MetricInsightRowCard(
+        icon = Icons.Rounded.Air,
+        title = if (isPersian) "ضریب تلاطم باد (CV%)" else "Wind Volatility",
+        subtitle = label,
+        valueText = "${cv.roundToInt()}% • x${String.format("%.1f", gf)}",
+        accent = color
+    )
+}
 
-        // Linear Regression slope over available daily forecast (up to 15 days)
-        val slope = computeLinearSlope(daily.map { (it.minTempC + it.maxTempC) / 2.0 })
-        val delta15d = slope * (daily.size - 1).coerceAtLeast(0)
+// 52. Comfort Zone Duration Card
+@Composable
+fun ComfortZoneDurationCard(metrics: AdvancedWeatherMetrics, isPersian: Boolean) {
+    val h = metrics.comfortZoneHours
+    val color = when {
+        h >= 12 -> Color(0xFF66BB6A)
+        h >= 6 -> Color(0xFFFFCA28)
+        else -> Color(0xFFFF8A65)
+    }
+    MetricInsightRowCard(
+        icon = Icons.Rounded.Schedule,
+        title = if (isPersian) "ساعات آسایش دمایی (۱۸–۲۶°)" else "Comfort Zone Hours",
+        subtitle = if (isPersian) "تعداد ساعات مطبوع و بدون بارش سنگین" else "Pleasant, dry hours in next 24h",
+        valueText = "${h}h / 24h",
+        accent = color
+    )
+}
 
-        // Historical anomaly (compare today's max vs 7-day average max)
-        val hasHistory = historyItems.isNotEmpty()
-        val histAvgHigh = if (hasHistory) historyItems.map { it.maxTempC }.average() else (today?.maxTempC ?: current.temperatureC)
-        val anomaly = (today?.maxTempC ?: current.temperatureC) - histAvgHigh
-        val past7dRain = historyItems.sumOf { it.precipitationMm }
-        val upcomingRainyDays = daily.count { it.precipitationProbability >= 40 }
+// 53. Visibility & Fog Index Card
+@Composable
+fun VisibilityFogRiskEngineCard(metrics: AdvancedWeatherMetrics, isPersian: Boolean) {
+    val score = metrics.visibilityScore
+    val (note, color) = when {
+        score >= 80 -> (if (isPersian) "دید افقی عالی" else "Excellent visibility") to Color(0xFF66BB6A)
+        score >= 50 -> (if (isPersian) "دید متوسط؛ احتمال غبار یا مه رقیق" else "Moderate; slight haze/mist possible") to Color(0xFFFFCA28)
+        else -> (if (isPersian) "دید محدود؛ احتیاط در رانندگی" else "Reduced visibility; drive cautiously") to Color(0xFFEF5350)
+    }
+    MetricInsightRowCard(
+        icon = Icons.Rounded.Visibility,
+        title = if (isPersian) "شاخص شفافیت و دید" else "Visibility Clarity Index",
+        subtitle = note,
+        valueText = "$score / 100",
+        accent = color
+    )
+}
 
-        // Wind volatility (CV% and Gust Proxy Factor)
-        val (cvPercent, gustFactor) = if (hourly.size >= 2) {
-            val winds = hourly.map { it.windSpeedKmh }
-            val avg = winds.average().coerceAtLeast(0.5)
-            val stdDev = sqrt(winds.map { (it - avg).pow(2) }.average())
-            val maxW = winds.maxOrNull() ?: avg
-            ((stdDev / avg) * 100.0).coerceIn(0.0, 200.0) to (maxW / avg).coerceIn(1.0, 5.0)
-        } else {
-            0.0 to 1.0
+// 54. Approximate Daily UV Dose Card
+@Composable
+fun UvExposureDoseCard(metrics: AdvancedWeatherMetrics, isPersian: Boolean) {
+    val dose = metrics.uvDailyDoseApprox
+    val (label, color) = when {
+        dose >= 45.0 -> (if (isPersian) "بار پرتویی بسیار بالا (محافظت قوی)" else "Very high cumulative UV load") to Color(0xFFEF5350)
+        dose >= 25.0 -> (if (isPersian) "بار پرتویی متوسط تا زیاد" else "Moderate-high daily UV load") to Color(0xFFFFB74D)
+        else -> (if (isPersian) "بار پرتویی کم" else "Low cumulative UV load") to Color(0xFF66BB6A)
+    }
+    MetricInsightRowCard(
+        icon = Icons.Rounded.WbSunny,
+        title = if (isPersian) "دوز تجمعی اشعه UV" else "Daily UV Dose Est.",
+        subtitle = label,
+        valueText = "${String.format("%.1f", dose)} • ${String.format("%.1f", metrics.daylightHours)}h",
+        accent = color
+    )
+}
+
+@Composable
+private fun MetricInsightRowCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    valueText: String,
+    accent: Color
+) {
+    GlassSurface(modifier = Modifier.fillMaxWidth(), accentGlow = accent) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(21.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Text(
+                    text = valueText,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = accent
+                )
+            }
         }
-
-        // Comfort zone hours in next 24h (18°C to 26°C, low rain prob)
-        val comfortHours = hourly.count { it.temperatureC in 18.0..26.0 && it.precipitationProbability < 40 }
-
-        // Visibility & dew-point spread score (0-100)
-        val spread = (current.temperatureC - current.dewPointC).coerceAtLeast(0.0)
-        val visScore = when {
-            current.visibilityKm >= 10.0 -> 95
-            current.visibilityKm >= 6.0 -> 80
-            current.visibilityKm >= 3.0 -> 55
-            current.visibilityKm > 0.0 -> 25
-            else -> if (spread <= 2.0) 40 else 75
-        }.let { base -> if (spread <= 2.0) (base - 15).coerceAtLeast(10) else base }
-
-        // Daylight duration & approximate UV dose
-        val daylight = computeDaylightHours(today)
-        val uvMax = today?.uvIndexMax ?: current.uvIndex
-        val uvDose = (uvMax * (daylight * 0.48)).coerceAtLeast(0.0)
-
-        return AdvancedWeatherMetrics(
-            airDensityKgM3 = airDensity,
-            humidityRatioGKg = humidityRatio,
-            vpdKpa = vpdKpa,
-            growingDegreeDays = gdd,
-            heatingDegreeDays = hdd,
-            coolingDegreeDays = cdd,
-            linearSlopePerDayC = slope,
-            linearTempDelta15dC = delta15d,
-            hasHistoricalBaseline = hasHistory,
-            historicalAvgHighC = histAvgHigh,
-            anomalyVsHistoryC = anomaly,
-            past7dPrecipMm = past7dRain,
-            upcomingRainyDaysCount = upcomingRainyDays,
-            windCvPercent = cvPercent,
-            windGustProxyFactor = gustFactor,
-            comfortZoneHours = comfortHours,
-            visibilityScore = visScore,
-            uvDailyDoseApprox = uvDose,
-            daylightHours = daylight
-        )
-    }
-
-    private fun computeLinearSlope(values: List<Double>): Double {
-        val n = values.size
-        if (n < 2) return 0.0
-        val meanX = (n - 1) / 2.0
-        val meanY = values.average()
-        var num = 0.0
-        var den = 0.0
-        for (i in 0 until n) {
-            val dx = i - meanX
-            num += dx * (values[i] - meanY)
-            den += dx * dx
-        }
-        return if (den > 0.0) num / den else 0.0
-    }
-
-    private fun computeDaylightHours(today: DailyForecastItem?): Double {
-        if (today == null || today.sunriseTime.isBlank() || today.sunsetTime.isBlank()) return 12.0
-        val sr = parseToMinutes(today.sunriseTime)
-        val ss = parseToMinutes(today.sunsetTime)
-        return ((ss - sr).coerceAtLeast(60)) / 60.0
-    }
-
-    private fun parseToMinutes(hhmm: String): Int {
-        val p = hhmm.split(":")
-        if (p.size < 2) return 0
-        return (p[0].toIntOrNull() ?: 0) * 60 + (p[1].toIntOrNull() ?: 0)
     }
 }
