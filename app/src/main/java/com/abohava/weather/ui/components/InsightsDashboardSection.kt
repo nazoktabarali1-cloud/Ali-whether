@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -30,7 +31,9 @@ private data class InsightCategory(
 )
 
 private val insightCategories = listOf(
-    InsightCategory("all", "همه", "All"),
+    InsightCategory("all", "همه (۵۴)", "All (54)"),
+    InsightCategory("science", "محاسبات علمی", "Scientific"),
+    InsightCategory("deep", "تحلیل عمیق", "Deep"),
     InsightCategory("atmos", "جوی", "Weather"),
     InsightCategory("daily", "ورزش و روزمره", "Daily"),
     InsightCategory("outdoor", "طبیعت", "Outdoors"),
@@ -64,6 +67,14 @@ fun InsightsDashboardSection(
 
     var selectedCategory: String by rememberSaveable { mutableStateOf("all") }
 
+    val deepMetrics = remember(forecast, historyItems) {
+        DeepInsightsEngine.analyze(forecast = forecast, historyItems = historyItems)
+    }
+
+    val advancedMetrics = remember(forecast, historyItems) {
+        AdvancedInsightsEngine.analyze(forecast = forecast, historyItems = historyItems)
+    }
+
     val current = forecast.current
     val today = forecast.daily.firstOrNull()
     val airQuality = forecast.airQuality
@@ -91,6 +102,38 @@ fun InsightsDashboardSection(
                     )
                 }
             }
+        }
+
+        if (selectedCategory == "all" || selectedCategory == "science") {
+            SectionHeader(if (isPersian) "محاسبات دقیق علمی و آماری" else "Precision Scientific & Statistical")
+            AirDensityCard(metrics = advancedMetrics, isPersian = isPersian)
+            HumidityRatioCard(metrics = advancedMetrics, isPersian = isPersian)
+            VaporPressureDeficitCard(metrics = advancedMetrics, isPersian = isPersian)
+            GrowingDegreeDaysCard(metrics = advancedMetrics, isPersian = isPersian)
+            HeatingCoolingDegreeDaysCard(metrics = advancedMetrics, isPersian = isPersian)
+            LinearTempTrend15dCard(metrics = advancedMetrics, useFahrenheit = useFahrenheit, isPersian = isPersian)
+            HistoricalAnomalyCard(metrics = advancedMetrics, useFahrenheit = useFahrenheit, isPersian = isPersian)
+            PrecipitationAccumulationRiskCard(metrics = advancedMetrics, isPersian = isPersian)
+            WindShearVolatilityCard(metrics = advancedMetrics, isPersian = isPersian)
+            ComfortZoneDurationCard(metrics = advancedMetrics, isPersian = isPersian)
+            VisibilityFogRiskEngineCard(metrics = advancedMetrics, isPersian = isPersian)
+            UvExposureDoseCard(metrics = advancedMetrics, isPersian = isPersian)
+        }
+
+        if (selectedCategory == "all" || selectedCategory == "deep") {
+            SectionHeader(if (isPersian) "تحلیل عمیق و دقیق (محاسبات ساعتی)" else "Deep Hourly Analysis")
+            ExecutiveWeatherBriefCard(metrics = deepMetrics, isPersian = isPersian)
+            BestActivityWindowCard(metrics = deepMetrics, isPersian = isPersian)
+            RainWindowAnalysisCard(metrics = deepMetrics, isPersian = isPersian)
+            ThermalTrendCard(metrics = deepMetrics, useFahrenheit = useFahrenheit, isPersian = isPersian)
+            WetBulbHeatStressCard(metrics = deepMetrics, useFahrenheit = useFahrenheit, isPersian = isPersian)
+            AqiTrendForecastCard(metrics = deepMetrics, isPersian = isPersian)
+            WindStabilityCard(metrics = deepMetrics, isPersian = isPersian)
+            VaporPressureCard(metrics = deepMetrics, isPersian = isPersian)
+            ClearSkyWindowCard(metrics = deepMetrics, isPersian = isPersian)
+            EvapotranspirationCard(metrics = deepMetrics, isPersian = isPersian)
+            SmartLayeringCard(metrics = deepMetrics, isPersian = isPersian)
+            WeeklyStabilityCard(metrics = deepMetrics, useFahrenheit = useFahrenheit, isPersian = isPersian)
         }
 
         if (selectedCategory == "all" || selectedCategory == "atmos") {
